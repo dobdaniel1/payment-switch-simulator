@@ -1,7 +1,7 @@
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from .models import Host, Route, SettlementBatch, Transaction
+from .models import Host, ReversalAdvice, Route, SettlementBatch, Transaction
 
 HOSTS = [
     ("host-a", "Issuer host A"),
@@ -33,7 +33,7 @@ def seed(session: Session) -> None:
 
 
 def reset(session: Session) -> None:
-    for model in (Transaction, SettlementBatch, Route, Host):
+    for model in (ReversalAdvice, Transaction, SettlementBatch, Route, Host):
         session.execute(delete(model))
     session.commit()
     seed(session)

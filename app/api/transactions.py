@@ -3,11 +3,18 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import Transaction
-from ..schemas import AuthorizationRequest, RetryResult, TransactionOut
+from ..models import ReversalAdvice, Transaction
+from ..schemas import (
+    AuthorizationRequest,
+    RetryResult,
+    ReversalByOriginal,
+    ReversalRecorded,
+    TransactionOut,
+)
 from ..services import authorization
 from .deps import get_clock, get_session
 
@@ -33,8 +40,15 @@ def list_transactions(
     session: SessionDep,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    query = select(Transaction).order_by(Transaction.created_at.desc()).limit(limit)
+    """Newest first. Page with offset; the id breaks ties so pages never overlap or skip."""
+    query = (
+        select(Transaction)
+        .order_by(Transaction.created_at.desc(), Transaction.id)
+        .offset(offset)
+        .limit(limit)
+    )
     if status_filter:
         query = query.where(Transaction.status == status_filter.upper())
     return session.scalars(query).all()
@@ -48,6 +62,24 @@ def get_transaction(txn_id: str, session: SessionDep):
 @router.post("/transactions/{txn_id}/reversal", response_model=TransactionOut)
 def reverse_transaction(txn_id: str, session: SessionDep, clock: ClockDep):
     return authorization.reverse(session, txn_id, clock())
+
+
+@router.post(
+    "/reversals",
+    response_model=TransactionOut,
+    responses={202: {"model": ReversalRecorded, "description": "Original not found yet"}},
+)
+def reverse_by_original(req: ReversalByOriginal, session: SessionDep, clock: ClockDep):
+    """Reverse by terminal and STAN, for a terminal that timed out and never got the transaction
+    id. If the original has not arrived yet, the reversal is recorded and applied when it does.
+    A declined original is returned unchanged."""
+    result = authorization.reverse_by_original(session, req, clock())
+    if isinstance(result, ReversalAdvice):
+        recorded = ReversalRecorded(
+            terminal_id=result.terminal_id, stan=result.stan, business_date=result.business_date
+        )
+        return JSONResponse(recorded.model_dump(mode="json"), status_code=status.HTTP_202_ACCEPTED)
+    return result
 
 
 @router.post("/reversals/retry", response_model=RetryResult)

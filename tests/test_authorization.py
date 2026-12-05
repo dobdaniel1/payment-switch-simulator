@@ -155,3 +155,13 @@ def test_get_and_list(client, send):
     declined = client.get("/v1/transactions", params={"status": "declined"}).json()
     assert [d["response_code"] for d in declined] == ["51"]
     assert client.get("/v1/transactions/nope").status_code == 404
+
+
+def test_list_pages_through_everything(client, send):
+    ids = {send().json()["id"] for _ in range(7)}
+    pages = [
+        client.get("/v1/transactions", params={"limit": 3, "offset": o}).json() for o in (0, 3, 6)
+    ]
+    assert [len(p) for p in pages] == [3, 3, 1]
+    assert {t["id"] for p in pages for t in p} == ids
+    assert client.get("/v1/transactions", params={"offset": -1}).status_code == 422

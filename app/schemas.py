@@ -54,6 +54,22 @@ class TransactionOut(BaseModel):
         return message_for(self.response_code)
 
 
+class ReversalByOriginal(BaseModel):
+    """Identifies the original the way a terminal knows it, as in an ISO 8583 0400 reversal."""
+
+    terminal_id: str = Field(pattern=r"^[A-Za-z0-9]{8}$", examples=["TERM0001"])
+    stan: str = Field(pattern=r"^\d{6}$", examples=["000123"])
+    business_date: date | None = Field(None, description="Defaults to today")
+
+
+class ReversalRecorded(BaseModel):
+    status: Literal["RECORDED"] = "RECORDED"
+    terminal_id: str
+    stan: str
+    business_date: date
+    detail: str = "Original not found yet. If it arrives, it will be reversed as soon as approved."
+
+
 class HostOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

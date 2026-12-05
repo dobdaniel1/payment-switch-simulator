@@ -59,6 +59,23 @@ class RrnCounter(Base):
     value: Mapped[int] = mapped_column(BigInteger)
 
 
+class ReversalAdvice(Base):
+    """A terminal asked to reverse a purchase the switch had not recorded yet.
+
+    If that purchase arrives later, it is reversed as soon as it is approved.
+    """
+
+    __tablename__ = "reversal_advices"
+    __table_args__ = (UniqueConstraint("terminal_id", "stan", "business_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    terminal_id: Mapped[str] = mapped_column(String(8))
+    stan: Mapped[str] = mapped_column(String(6))
+    business_date: Mapped[date] = mapped_column(Date)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    transaction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (UniqueConstraint("terminal_id", "stan", "business_date"),)

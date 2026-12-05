@@ -32,5 +32,13 @@ jobs:
           body=${body/000001/000002}
           curl -sf -X POST localhost:8000/v1/transactions -H 'Content-Type: application/json' -d "$body" >/dev/null
           test "$(curl -sf -X POST localhost:8000/v1/settlement/batches -H 'Content-Type: application/json' -d '{}' | jq .transaction_count)" = 1
+      - name: Readiness and a reversal that arrives before its purchase
+        run: |
+          set -e
+          test "$(curl -sf localhost:8000/ready | jq -r .status)" = ready
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/v1/reversals -H 'Content-Type: application/json' -d '{"terminal_id":"TERM0001","stan":"000003"}')
+          test "$code" = 202
+          body='{"pan":"4111111111111111","expiry":"2812","amount":10000,"stan":"000003","terminal_id":"TERM0001","merchant_id":"MERCHANT0000001"}'
+          test "$(curl -sf -X POST localhost:8000/v1/transactions -H 'Content-Type: application/json' -d "$body" | jq -r .status)" = REVERSED
       - if: failure()
         run: docker compose logs
