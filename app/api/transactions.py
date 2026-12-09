@@ -15,6 +15,7 @@ from ..schemas import (
     ReversalRecorded,
     TransactionOut,
 )
+from ..security import CallerDep, forbid_other_terminal, require_operator
 from ..services import authorization
 from .deps import get_clock, get_session
 
@@ -25,10 +26,16 @@ ClockDep = Annotated[Callable[[], datetime], Depends(get_clock)]
 
 @router.post("/transactions", response_model=TransactionOut, status_code=status.HTTP_201_CREATED)
 def create_transaction(
-    req: AuthorizationRequest, response: Response, session: SessionDep, clock: ClockDep
+    req: AuthorizationRequest,
+    response: Response,
+    session: SessionDep,
+    clock: ClockDep,
+    caller: CallerDep,
 ):
     """Authorize a purchase or refund. A repeated terminal and STAN on the same day returns
-    the original result with duplicate=true instead of charging twice."""
+    the original result with duplicate=true instead of charging twice. A terminal key may only
+    send for its own terminal and merchant."""
+    forbid_other_terminal(caller, req.terminal_id, req.merchant_id)
     txn, duplicate = authorization.authorize(session, req, clock())
     if duplicate:
         response.status_code = status.HTTP_200_OK
@@ -38,11 +45,15 @@ def create_transaction(
 @router.get("/transactions", response_model=list[TransactionOut])
 def list_transactions(
     session: SessionDep,
-    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    caller: CallerDep,
+    status_filter: Annotated[
+        str | None, Query(alias="status", pattern=r"^[A-Za-z_]{1,20}$")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ):
-    """Newest first. Page with offset; the id breaks ties so pages never overlap or skip."""
+    """Newest first. Page with offset; the id breaks ties so pages never overlap or skip.
+    A terminal key sees only its own terminal's transactions."""
     query = (
         select(Transaction)
         .order_by(Transaction.created_at.desc(), Transaction.id)
@@ -51,16 +62,19 @@ def list_transactions(
     )
     if status_filter:
         query = query.where(Transaction.status == status_filter.upper())
+    if not caller.is_operator:
+        query = query.where(Transaction.terminal_id == caller.terminal_id)
     return session.scalars(query).all()
 
 
 @router.get("/transactions/{txn_id}", response_model=TransactionOut)
-def get_transaction(txn_id: str, session: SessionDep):
-    return authorization.get(session, txn_id)
+def get_transaction(txn_id: str, session: SessionDep, caller: CallerDep):
+    return authorization.get(session, txn_id, caller)
 
 
 @router.post("/transactions/{txn_id}/reversal", response_model=TransactionOut)
-def reverse_transaction(txn_id: str, session: SessionDep, clock: ClockDep):
+def reverse_transaction(txn_id: str, session: SessionDep, clock: ClockDep, caller: CallerDep):
+    authorization.get(session, txn_id, caller)
     return authorization.reverse(session, txn_id, clock())
 
 
@@ -69,10 +83,13 @@ def reverse_transaction(txn_id: str, session: SessionDep, clock: ClockDep):
     response_model=TransactionOut,
     responses={202: {"model": ReversalRecorded, "description": "Original not found yet"}},
 )
-def reverse_by_original(req: ReversalByOriginal, session: SessionDep, clock: ClockDep):
+def reverse_by_original(
+    req: ReversalByOriginal, session: SessionDep, clock: ClockDep, caller: CallerDep
+):
     """Reverse by terminal and STAN, for a terminal that timed out and never got the transaction
     id. If the original has not arrived yet, the reversal is recorded and applied when it does.
     A declined original is returned unchanged."""
+    forbid_other_terminal(caller, req.terminal_id)
     result = authorization.reverse_by_original(session, req, clock())
     if isinstance(result, ReversalAdvice):
         recorded = ReversalRecorded(
@@ -82,7 +99,9 @@ def reverse_by_original(req: ReversalByOriginal, session: SessionDep, clock: Clo
     return result
 
 
-@router.post("/reversals/retry", response_model=RetryResult)
+@router.post(
+    "/reversals/retry", response_model=RetryResult, dependencies=[Depends(require_operator)]
+)
 def retry_reversals(session: SessionDep):
     delivered, pending = authorization.retry_pending_reversals(session)
     return RetryResult(delivered=delivered, still_pending=pending)

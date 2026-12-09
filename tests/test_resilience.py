@@ -4,6 +4,7 @@ import logging
 import time
 
 import pytest
+from conftest import OPERATOR, OPERATOR_KEY
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_clock
@@ -45,9 +46,9 @@ def test_postgres_engine_fails_fast():
 
 @pytest.fixture
 def slow_client(clock):
-    app = create_app("sqlite://", request_timeout=0.3)
+    app = create_app("sqlite://", request_timeout=0.3, operator_key=OPERATOR_KEY)
     app.dependency_overrides[get_clock] = lambda: clock
-    with TestClient(app) as c:
+    with TestClient(app, headers=OPERATOR) as c:
         yield c
     app.state.db.engine.dispose()
 

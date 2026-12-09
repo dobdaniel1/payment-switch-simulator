@@ -13,16 +13,21 @@ def _as_utc(value: datetime) -> datetime:
 
 UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
+TERMINAL_ID = r"^[A-Za-z0-9]{8}$"
+MERCHANT_ID = r"^[A-Za-z0-9]{15}$"
+
 
 class AuthorizationRequest(BaseModel):
     type: Literal["purchase", "refund"] = "purchase"
     pan: str = Field(pattern=r"^\d{12,19}$", examples=["4111111111111111"])
     expiry: str = Field(pattern=r"^\d{2}(0[1-9]|1[0-2])$", description="YYMM", examples=["2812"])
-    amount: int = Field(gt=0, le=9_999_999_999, description="Minor units", examples=[10000])
+    amount: int = Field(
+        gt=0, le=9_999_999_999, strict=True, description="Minor units", examples=[10000]
+    )
     currency: str = Field("566", pattern=r"^\d{3}$", description="ISO 4217 numeric")
     stan: str = Field(pattern=r"^\d{6}$", examples=["000123"])
-    terminal_id: str = Field(pattern=r"^[A-Za-z0-9]{8}$", examples=["TERM0001"])
-    merchant_id: str = Field(pattern=r"^[A-Za-z0-9]{15}$", examples=["MERCHANT0000001"])
+    terminal_id: str = Field(pattern=TERMINAL_ID, examples=["TERM0001"])
+    merchant_id: str = Field(pattern=MERCHANT_ID, examples=["MERCHANT0000001"])
 
 
 class TransactionOut(BaseModel):
@@ -57,7 +62,7 @@ class TransactionOut(BaseModel):
 class ReversalByOriginal(BaseModel):
     """Identifies the original the way a terminal knows it, as in an ISO 8583 0400 reversal."""
 
-    terminal_id: str = Field(pattern=r"^[A-Za-z0-9]{8}$", examples=["TERM0001"])
+    terminal_id: str = Field(pattern=TERMINAL_ID, examples=["TERM0001"])
     stan: str = Field(pattern=r"^\d{6}$", examples=["000123"])
     business_date: date | None = Field(None, description="Defaults to today")
 
@@ -68,6 +73,22 @@ class ReversalRecorded(BaseModel):
     stan: str
     business_date: date
     detail: str = "Original not found yet. If it arrives, it will be reversed as soon as approved."
+
+
+class TerminalProvision(BaseModel):
+    merchant_id: str = Field(pattern=MERCHANT_ID, examples=["MERCHANT0000001"])
+
+
+class TerminalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    terminal_id: str
+    merchant_id: str
+    issued_at: UtcDatetime
+
+
+class TerminalKey(TerminalOut):
+    api_key: str = Field(description="Shown once. Only its hash is stored.")
 
 
 class HostOut(BaseModel):

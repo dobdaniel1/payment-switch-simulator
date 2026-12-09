@@ -85,9 +85,9 @@ def settlement_file(session: Session, batch_id: str) -> str:
     return out.getvalue()
 
 
-def reconcile(session: Session, batch_id: str, host_csv: str) -> ReconciliationReport:
-    """Compare the switch's batch with a host settlement file containing rrn and amount columns."""
-    reader = csv.DictReader(io.StringIO(host_csv))
+def _read_host_file(host_csv: str) -> tuple[dict[str, int], Counter[str]]:
+    # newline="" lets the csv module handle bare CR line endings itself.
+    reader = csv.DictReader(io.StringIO(host_csv, newline=""))
     if not reader.fieldnames or not {"rrn", "amount"} <= set(reader.fieldnames):
         raise InvalidInput("Host file must have a header with rrn and amount columns")
 
@@ -101,6 +101,15 @@ def reconcile(session: Session, batch_id: str, host_csv: str) -> ReconciliationR
             raise InvalidInput(f"Line {line_no}: amount must be an integer") from None
         counts[rrn] += 1
         host_rows.setdefault(rrn, amount)
+    return host_rows, counts
+
+
+def reconcile(session: Session, batch_id: str, host_csv: str) -> ReconciliationReport:
+    """Compare the switch's batch with a host settlement file containing rrn and amount columns."""
+    try:
+        host_rows, counts = _read_host_file(host_csv)
+    except csv.Error as exc:
+        raise InvalidInput(f"Host file is not valid CSV: {exc}") from None
 
     switch_rows = {t.rrn: t.amount for t in _batch_transactions(session, batch_id)}
     matched, mismatched = [], []

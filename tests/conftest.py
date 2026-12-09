@@ -8,6 +8,9 @@ from app.main import create_app
 
 NOW = datetime(2026, 11, 11, 9, 30, tzinfo=UTC)
 
+OPERATOR_KEY = "test-operator-key"
+OPERATOR = {"Authorization": f"Bearer {OPERATOR_KEY}"}
+
 VISA = "4111111111111111"
 MASTERCARD = "5555555555554444"
 
@@ -27,9 +30,9 @@ def clock():
 
 @pytest.fixture
 def client(clock):
-    app = create_app("sqlite://")
+    app = create_app("sqlite://", operator_key=OPERATOR_KEY)
     app.dependency_overrides[get_clock] = lambda: clock
-    with TestClient(app) as c:
+    with TestClient(app, headers=OPERATOR) as c:
         yield c
     app.state.db.engine.dispose()
 

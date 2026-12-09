@@ -22,6 +22,7 @@ from ..models import (
     Transaction,
 )
 from ..schemas import AuthorizationRequest, ReversalByOriginal
+from ..security import OPERATOR, Caller
 from .routing import resolve
 
 
@@ -161,9 +162,10 @@ def authorize(
     return txn, False
 
 
-def get(session: Session, txn_id: str) -> Transaction:
+def get(session: Session, txn_id: str, caller: Caller = OPERATOR) -> Transaction:
+    """Another terminal's transaction is reported as not found, so its id stays private."""
     txn = session.get(Transaction, txn_id)
-    if txn is None:
+    if txn is None or not caller.owns(txn.terminal_id):
         raise NotFound(f"Transaction {txn_id} not found")
     return txn
 

@@ -1,0 +1,36 @@
+:root { --bg:#f6f6f4; --fg:#1b1b19; --muted:#62625c; --line:#dcdcd5; --panel:#fff; --accent:#1f5fbf;
+        --ok:#1e7a3c; --bad:#b42318; --warn:#9a6700; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#151514; --fg:#ebebe8; --muted:#a2a29b; --line:#33332f; --panel:#1e1e1c; --accent:#7aa7ff;
+          --ok:#6fcf8f; --bad:#ff8a80; --warn:#e3b341; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); }
+main { max-width:72rem; margin:0 auto; padding:1.5rem 1rem 3rem; display:grid; gap:1.25rem; }
+h1 { margin:0; font-size:1.5rem; } h2 { margin:0 0 .75rem; font-size:1.05rem; }
+section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:1rem; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(10rem, 1fr)); gap:.75rem; }
+label { display:grid; gap:.25rem; font-size:.85rem; color:var(--muted); }
+input, select, button { font:inherit; padding:.45rem .6rem; border:1px solid var(--line); border-radius:6px;
+                        background:var(--bg); color:var(--fg); }
+button { cursor:pointer; border-color:var(--accent); color:var(--accent); background:transparent; }
+button.primary { background:var(--accent); color:var(--panel); }
+.row { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-top:.75rem; }
+.result { font-family:ui-monospace, Menlo, monospace; font-size:.9rem; }
+.APPROVED, .up { color:var(--ok); } .DECLINED, .down { color:var(--bad); }
+.REVERSED, .REVERSAL_PENDING, .timeout { color:var(--warn); }
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:.85rem; }
+th, td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--line); white-space:nowrap; }
+th { color:var(--muted); font-weight:600; }
+.num { text-align:right; font-variant-numeric:tabular-nums; }
+.hosts { display:grid; grid-template-columns:repeat(auto-fit, minmax(13rem, 1fr)); gap:.75rem; }
+.host { display:flex; justify-content:space-between; align-items:center; gap:.5rem; }
+.hint { color:var(--muted); font-size:.8rem; margin:.5rem 0 0; }
+.spread { justify-content:space-between; margin:0; }
+.flush { margin:0; }
+.toolbar { margin:0 0 .75rem; }
+.link { color:var(--accent); }
+.error { color:var(--bad); }
+#console { display:grid; gap:1.25rem; }
+[hidden] { display:none !important; }

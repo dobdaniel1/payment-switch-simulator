@@ -16,6 +16,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://switch:switch@db:5432/switch
       PAN_HASH_KEY: change-me-outside-local-dev
+      # Local and CI only. Set your own long random key anywhere else.
+      OPERATOR_KEY: local-operator-key
     ports:
       - "8000:8000"
     depends_on:

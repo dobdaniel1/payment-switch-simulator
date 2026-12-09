@@ -76,6 +76,17 @@ class ReversalAdvice(Base):
     transaction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
 
+class Terminal(Base):
+    """A terminal allowed to send transactions for one merchant. Only its key's hash is kept."""
+
+    __tablename__ = "terminals"
+
+    terminal_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    merchant_id: Mapped[str] = mapped_column(String(15))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     __table_args__ = (UniqueConstraint("terminal_id", "stan", "business_date"),)
