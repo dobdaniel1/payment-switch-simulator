@@ -34,3 +34,5 @@ th { color:var(--muted); font-weight:600; }
 .error { color:var(--bad); }
 #console { display:grid; gap:1.25rem; }
 [hidden] { display:none !important; }
+/* Grid columns grow to fit a wide table unless told not to, which scrolled the whole page on phones. */
+main, #console { grid-template-columns:minmax(0, 1fr); }

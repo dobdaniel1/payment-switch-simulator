@@ -13,7 +13,11 @@ const api = async (path, opts = {}) => {
   const res = await fetch(path, { ...opts, headers });
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 || res.status === 403) { signOut("That key was not accepted."); throw new SignedOut(); }
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail));
+  if (!res.ok) {
+    // A proxy in front of the switch may answer with HTML, which has no detail to show.
+    const detail = body.detail === undefined ? `${res.status} ${res.statusText || "error"}` : body.detail;
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
   return body;
 };
 
@@ -45,6 +49,7 @@ async function loadHosts() {
     const row = el("div", "", "host"); row.dataset.testid = `host-${h.id}`;
     row.append(el("span", h.name));
     const select = el("select"); select.dataset.testid = `host-status-${h.id}`; select.className = h.status;
+    select.setAttribute("aria-label", `${h.name} status`);
     for (const s of ["up", "down", "timeout"]) { const o = el("option", s); o.selected = s === h.status; select.append(o); }
     select.addEventListener("change", async () => {
       await api(`/v1/hosts/${h.id}`, { method: "PATCH", body: JSON.stringify({ status: select.value }) });
