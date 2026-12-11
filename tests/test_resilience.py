@@ -13,32 +13,32 @@ from app.main import create_app
 from app.services import authorization
 
 
-def test_health_is_liveness_only(client, monkeypatch):
+def test_check_that_health_reports_ok_while_the_database_is_down(client, monkeypatch):
     monkeypatch.setattr(client.app.state.db, "ping", _fail)
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_ready_when_the_database_answers(client):
+def test_check_that_readiness_is_ok_when_the_database_answers(client):
     res = client.get("/ready")
     assert res.status_code == 200
     assert res.json() == {"status": "ready", "database": "ok"}
 
 
-def test_not_ready_when_the_database_fails(client, monkeypatch):
+def test_check_that_readiness_fails_when_the_database_fails(client, monkeypatch):
     monkeypatch.setattr(client.app.state.db, "ping", _fail)
     res = client.get("/ready")
     assert res.status_code == 503
     assert res.json()["database"] == "unreachable"
 
 
-def test_not_ready_when_the_database_is_too_slow(client, monkeypatch):
+def test_check_that_readiness_fails_fast_when_the_database_is_too_slow(client, monkeypatch):
     monkeypatch.setattr(client.app.state.db, "ping", lambda: time.sleep(1.5))
     started = time.monotonic()
     assert client.get("/ready").status_code == 503
     assert time.monotonic() - started < 1.4
 
 
-def test_postgres_engine_fails_fast():
+def test_check_that_the_postgres_pool_limits_its_wait_and_checks_connections():
     engine = make_engine("postgresql+psycopg://switch:switch@localhost:1/switch")
     assert engine.pool.timeout() == 3
     assert engine.pool._pre_ping
@@ -64,7 +64,9 @@ def _purchase(stan="000001"):
     }
 
 
-def test_answers_503_at_the_deadline_and_the_late_result_still_lands(slow_client, monkeypatch):
+def test_check_that_a_stalled_request_gets_503_at_the_deadline_and_its_result_still_lands(
+    slow_client, monkeypatch
+):
     real = authorization.authorize
 
     def stalled(*args):
@@ -85,7 +87,7 @@ def test_answers_503_at_the_deadline_and_the_late_result_still_lands(slow_client
     assert retry.json()["duplicate"] is True
 
 
-def test_late_failure_after_the_deadline_is_logged(slow_client, monkeypatch, caplog):
+def test_check_that_a_failure_after_the_deadline_is_logged(slow_client, monkeypatch, caplog):
     def stalled_then_fails(*args):
         time.sleep(0.5)
         raise RuntimeError("database went away")
@@ -100,7 +102,7 @@ def test_late_failure_after_the_deadline_is_logged(slow_client, monkeypatch, cap
     assert "later failed" in messages
 
 
-def test_fast_requests_are_untouched(slow_client):
+def test_check_that_fast_requests_are_not_affected_by_the_deadline(slow_client):
     assert slow_client.post("/v1/transactions", json=_purchase()).status_code == 201
 
 

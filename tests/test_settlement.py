@@ -7,7 +7,9 @@ def _rows(text):
     return list(csv.DictReader(io.StringIO(text)))
 
 
-def test_close_batch_totals(client, send):
+def test_check_that_a_batch_totals_approvals_and_refunds_without_declines_or_reversals(
+    client, send
+):
     send(amount=10000)
     send(amount=2500)
     send(type="refund", amount=1500)
@@ -23,7 +25,7 @@ def test_close_batch_totals(client, send):
     assert client.get(f"/v1/settlement/batches/{batch['id']}").json() == batch
 
 
-def test_totals_per_currency(client, send):
+def test_check_that_batch_totals_are_kept_per_currency(client, send):
     send(amount=1000)
     send(amount=300, currency="840")
     totals = client.post("/v1/settlement/batches").json()["totals"]
@@ -31,14 +33,14 @@ def test_totals_per_currency(client, send):
     assert totals["840"]["net"] == 300
 
 
-def test_nothing_to_settle(client, send):
+def test_check_that_closing_an_empty_batch_returns_409(client, send):
     assert client.post("/v1/settlement/batches", json={}).status_code == 409
     send()
     client.post("/v1/settlement/batches", json={})
     assert client.post("/v1/settlement/batches", json={}).status_code == 409
 
 
-def test_batch_by_business_date(client, send, clock):
+def test_check_that_a_batch_can_be_closed_for_an_earlier_business_date(client, send, clock):
     send()
     clock.now += timedelta(days=1)
     res = client.post("/v1/settlement/batches", json={"business_date": "2026-11-11"})
@@ -46,7 +48,7 @@ def test_batch_by_business_date(client, send, clock):
     assert res.json()["business_date"] == "2026-11-11"
 
 
-def test_settlement_file(client, send):
+def test_check_that_the_settlement_file_lists_each_transaction_with_a_masked_pan(client, send):
     t = send().json()
     batch = client.post("/v1/settlement/batches", json={}).json()
     res = client.get(f"/v1/settlement/batches/{batch['id']}/file")
@@ -57,7 +59,7 @@ def test_settlement_file(client, send):
     assert row["pan_masked"] == "411111******1111"
 
 
-def test_unknown_batch(client):
+def test_check_that_an_unknown_batch_returns_404(client):
     assert client.get("/v1/settlement/batches/nope").status_code == 404
     assert client.get("/v1/settlement/batches/nope/file").status_code == 404
 
@@ -75,7 +77,7 @@ def _batch_with(client, send, n):
     return client.post("/v1/settlement/batches", json={}).json()["id"], txns
 
 
-def test_reconcile_balanced(client, send):
+def test_check_that_reconciling_against_the_switchs_own_file_balances(client, send):
     batch_id, _ = _batch_with(client, send, 3)
     host_file = client.get(f"/v1/settlement/batches/{batch_id}/file").text
     report = _reconcile(client, batch_id, host_file).json()
@@ -83,7 +85,7 @@ def test_reconcile_balanced(client, send):
     assert len(report["matched"]) == 3
 
 
-def test_reconcile_exceptions(client, send):
+def test_check_that_reconciliation_reports_mismatches_missing_items_and_duplicates(client, send):
     batch_id, txns = _batch_with(client, send, 4)
     a, b, c, d = (t["rrn"] for t in txns)
     host_file = "rrn,amount\n" + "\n".join(
@@ -98,7 +100,7 @@ def test_reconcile_exceptions(client, send):
     assert report["duplicates_in_host"] == [d]
 
 
-def test_reconcile_bad_file(client, send):
+def test_check_that_reconciliation_refuses_a_file_without_rrn_and_amount_columns(client, send):
     batch_id, _ = _batch_with(client, send, 1)
     assert _reconcile(client, batch_id, "id,value\n1,2").status_code == 422
     assert _reconcile(client, batch_id, "rrn,amount\n123,abc").status_code == 422

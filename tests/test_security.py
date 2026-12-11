@@ -56,19 +56,21 @@ def body(stan="000001", **overrides):
     ],
 )
 @pytest.mark.parametrize("headers", [{}, bearer("wrong"), {"Authorization": "Basic eDp5"}])
-def test_needs_a_valid_key(client, method, path, headers):
+def test_check_that_v1_endpoints_refuse_a_missing_wrong_or_non_bearer_key(
+    client, method, path, headers
+):
     r = client.request(method, path, headers={"Authorization": ""} | headers, json={})
     assert r.status_code == 401
     assert r.json() == {"detail": "Missing or invalid API key"}
     assert r.headers["www-authenticate"] == "Bearer"
 
 
-def test_health_ready_and_console_need_no_key(client):
+def test_check_that_health_readiness_and_the_console_need_no_key(client):
     for path in ("/health", "/ready", "/", "/static/console.js", "/static/console.css"):
         assert client.get(path, headers={"Authorization": ""}).status_code == 200
 
 
-def test_empty_operator_key_disables_the_operator():
+def test_check_that_an_empty_operator_key_closes_every_operator_endpoint():
     app = create_app("sqlite://", operator_key="")
     with TestClient(app) as c:
         assert c.get("/v1/hosts", headers=bearer("")).status_code == 401
@@ -76,7 +78,7 @@ def test_empty_operator_key_disables_the_operator():
     app.state.db.engine.dispose()
 
 
-def test_key_is_shown_once_and_stored_hashed(client, provision):
+def test_check_that_a_terminal_key_is_shown_once_and_stored_only_as_a_hash(client, provision):
     key = provision()
     listed = client.get("/v1/terminals")
     assert listed.json()[0]["terminal_id"] == "TERM0001"
@@ -87,20 +89,20 @@ def test_key_is_shown_once_and_stored_hashed(client, provision):
         assert session.get(Terminal, "TERM0001").key_hash != key
 
 
-def test_reissuing_replaces_the_key(client, provision):
+def test_check_that_issuing_a_new_key_revokes_the_old_one(client, provision):
     old, new = provision(), provision()
     assert client.get("/v1/transactions", headers=bearer(old)).status_code == 401
     assert client.get("/v1/transactions", headers=bearer(new)).status_code == 200
 
 
-def test_removing_a_terminal_revokes_its_key(client, provision):
+def test_check_that_removing_a_terminal_revokes_its_key(client, provision):
     key = provision()
     assert client.delete("/v1/terminals/TERM0001").status_code == 204
     assert client.get("/v1/transactions", headers=bearer(key)).status_code == 401
     assert client.delete("/v1/terminals/TERM0001").status_code == 404
 
 
-def test_terminal_key_is_refused_by_operator_endpoints(client, as_terminal):
+def test_check_that_a_terminal_key_is_refused_by_operator_endpoints(client, as_terminal):
     send = as_terminal()
     for method, path in [
         ("GET", "/v1/hosts"),
@@ -112,7 +114,7 @@ def test_terminal_key_is_refused_by_operator_endpoints(client, as_terminal):
         assert send(method, path, json={}).status_code == 403, path
 
 
-def test_terminal_sends_only_for_itself_and_its_merchant(as_terminal):
+def test_check_that_a_terminal_can_send_only_for_itself_and_its_merchant(as_terminal):
     send = as_terminal()
     assert send("POST", "/v1/transactions", json=body()).status_code == 201
     other_terminal = body("000002", terminal_id="TERM0002")
@@ -121,7 +123,9 @@ def test_terminal_sends_only_for_itself_and_its_merchant(as_terminal):
     assert send("POST", "/v1/transactions", json=other_merchant).status_code == 403
 
 
-def test_terminal_cannot_see_or_reverse_another_terminals_transaction(client, as_terminal):
+def test_check_that_a_terminal_cannot_see_or_reverse_another_terminals_transaction(
+    client, as_terminal
+):
     owner, other = as_terminal("TERM0001"), as_terminal("TERM0002", "MERCHANT0000002")
     txn = owner("POST", "/v1/transactions", json=body()).json()
     theirs = body(terminal_id="TERM0002", merchant_id="MERCHANT0000002")
@@ -137,7 +141,7 @@ def test_terminal_cannot_see_or_reverse_another_terminals_transaction(client, as
     assert owner("POST", f"/v1/transactions/{txn['id']}/reversal").json()["status"] == "REVERSED"
 
 
-def test_operator_sees_every_terminal(client, as_terminal):
+def test_check_that_the_operator_sees_every_terminals_transactions(client, as_terminal):
     as_terminal("TERM0001")("POST", "/v1/transactions", json=body())
     client.post("/v1/transactions", json=body(terminal_id="TERM0002"))
     assert {t["terminal_id"] for t in client.get("/v1/transactions").json()} == {
@@ -150,7 +154,7 @@ def test_operator_sees_every_terminal(client, as_terminal):
     "change",
     [{"pan": "4111 1111 1111 1111"}, {"pan": VISA + "0000"}, {"stan": None}, {"amount": "x"}],
 )
-def test_validation_errors_never_echo_the_request(client, change):
+def test_check_that_validation_errors_name_the_field_without_echoing_its_value(client, change):
     sent = body() | change
     sent = {k: v for k, v in sent.items() if v is not None}
     r = client.post("/v1/transactions", json=sent)
@@ -160,7 +164,7 @@ def test_validation_errors_never_echo_the_request(client, change):
     assert r.json()["detail"][0]["loc"][0] == "body"
 
 
-def test_invalid_input_has_the_documented_422_shape(client, send):
+def test_check_that_an_invalid_host_file_gets_the_documented_422_shape(client, send):
     send()
     batch = client.post("/v1/settlement/batches", json={"business_date": "2026-11-11"}).json()
     r = client.post(
@@ -173,7 +177,7 @@ def test_invalid_input_has_the_documented_422_shape(client, send):
 
 
 @pytest.mark.parametrize("host_file", ["\r0", 'rrn,amount\n"unclosed,1\n', "rrn,amount\r1,\r"])
-def test_malformed_host_files_are_refused_not_crashed(client, send, host_file):
+def test_check_that_malformed_host_files_get_422_instead_of_a_crash(client, send, host_file):
     send()
     batch = client.post("/v1/settlement/batches", json={"business_date": "2026-11-11"}).json()
     r = client.post(
@@ -185,26 +189,26 @@ def test_malformed_host_files_are_refused_not_crashed(client, send, host_file):
 
 
 @pytest.mark.parametrize("amount", [True, "10000", 10.5])
-def test_amount_must_be_a_json_integer(client, amount):
+def test_check_that_an_amount_that_is_not_a_json_integer_is_rejected(client, amount):
     assert client.post("/v1/transactions", json=body(amount=amount)).status_code == 422
 
 
 @pytest.mark.parametrize(
     "path", ["/v1/transactions/%00", "/v1/transactions?status=%00", "/v1/hosts/a%00b"]
 )
-def test_nul_characters_are_refused(client, path):
+def test_check_that_nul_characters_in_the_path_or_query_are_refused_with_400(client, path):
     r = client.get(path)
     assert r.status_code == 400
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
-def test_offset_and_status_are_bounded(client):
+def test_check_that_offset_and_status_filters_are_bounded(client):
     assert client.get("/v1/transactions", params={"offset": 2**63}).status_code == 422
     assert client.get("/v1/transactions", params={"status": "' OR 1=1"}).status_code == 422
     assert client.get("/v1/transactions", params={"status": "approved"}).status_code == 200
 
 
-def test_oversized_bodies_are_refused(client):
+def test_check_that_bodies_over_1_mib_are_refused_with_413_chunked_or_not(client):
     big = b'{"pan": "' + b"1" * 1_100_000 + b'"}'
     assert client.post("/v1/transactions", content=big).status_code == 413
 
@@ -215,12 +219,12 @@ def test_oversized_bodies_are_refused(client):
     assert client.post("/v1/transactions", content=chunks()).status_code == 413
 
 
-def test_bodies_within_the_limit_still_arrive(client):
+def test_check_that_a_chunked_body_within_the_limit_is_accepted(client):
     r = client.post("/v1/transactions", json=body(), headers={"Transfer-Encoding": "chunked"})
     assert r.status_code == 201
 
 
-def test_security_headers(client):
+def test_check_that_responses_carry_security_headers_and_a_strict_csp(client):
     api = client.get("/v1/hosts").headers
     assert api["x-content-type-options"] == "nosniff"
     assert api["x-frame-options"] == "DENY"
@@ -231,18 +235,18 @@ def test_security_headers(client):
     assert "https://cdn.jsdelivr.net" in client.get("/docs").headers["content-security-policy"]
 
 
-def test_console_has_no_inline_script_or_style(client):
+def test_check_that_the_console_has_no_inline_script_or_style(client):
     page = client.get("/").text
     assert "<script>" not in page and "style=" not in page and "<style>" not in page
 
 
-def test_reset_keeps_terminals(client, provision):
+def test_check_that_admin_reset_keeps_terminals_and_their_keys(client, provision):
     key = provision()
     assert client.post("/v1/admin/reset").status_code == 204
     assert client.get("/v1/transactions", headers=bearer(key)).status_code == 200
 
 
-def test_operator_key_compare_uses_the_configured_key():
+def test_check_that_only_the_exact_configured_operator_key_is_accepted():
     app = create_app("sqlite://", operator_key=OPERATOR_KEY)
     with TestClient(app) as c:
         assert c.get("/v1/hosts", headers=bearer(OPERATOR_KEY)).status_code == 200

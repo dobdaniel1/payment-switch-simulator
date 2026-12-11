@@ -2,7 +2,7 @@ import pytest
 from conftest import MASTERCARD
 
 
-def test_approved_purchase(send):
+def test_check_that_an_approved_purchase_returns_code_00_an_auth_code_an_rrn_and_a_masked_pan(send):
     res = send()
     assert res.status_code == 201
     t = res.json()
@@ -16,7 +16,7 @@ def test_approved_purchase(send):
     assert t["attempts"] == [{"host": "host-a", "result": "00"}]
 
 
-def test_pan_is_never_returned_or_stored_in_clear(client, send):
+def test_check_that_the_full_pan_never_appears_in_the_transaction_list(client, send):
     send()
     text = client.get("/v1/transactions").text
     assert "4111111111111111" not in text
@@ -31,11 +31,11 @@ def test_pan_is_never_returned_or_stored_in_clear(client, send):
         ("5061000000000000007", "host-d"),
     ],
 )
-def test_bin_routing(send, pan, host):
+def test_check_that_each_card_is_routed_to_its_issuer_host_by_bin(send, pan, host):
     assert send(pan=pan).json()["host_id"] == host
 
 
-def test_longest_prefix_wins(client):
+def test_check_that_the_routing_table_lists_each_prefix_with_its_primary_and_fallback(client):
     routes = {r["prefix"]: r for r in client.get("/v1/routes").json()}
     assert routes["5061"]["primary_host_id"] == "host-d"
     assert routes["4"]["fallback_host_id"] == "host-c"
@@ -45,37 +45,39 @@ def test_longest_prefix_wins(client):
     "amount,code",
     [(10005, "05"), (10051, "51"), (10061, "61"), (10091, "91"), (10050, "00")],
 )
-def test_issuer_decline_by_test_amount(send, amount, code):
+def test_check_that_test_amounts_ending_in_05_51_61_or_91_are_declined_with_that_code(
+    send, amount, code
+):
     t = send(amount=amount).json()
     assert t["response_code"] == code
     assert t["status"] == ("APPROVED" if code == "00" else "DECLINED")
 
 
-def test_refund_ignores_decline_amounts(send):
+def test_check_that_a_refund_with_a_decline_test_amount_is_still_approved(send):
     assert send(type="refund", amount=10051).json()["response_code"] == "00"
 
 
-def test_expired_card(send):
+def test_check_that_an_expired_card_is_declined_with_54(send):
     assert send(expiry="2610").json()["response_code"] == "54"
 
 
-def test_card_valid_through_expiry_month(send):
+def test_check_that_a_card_is_valid_through_the_last_day_of_its_expiry_month(send):
     assert send(expiry="2611").json()["response_code"] == "00"
 
 
-def test_luhn_failure_declined_without_host(send):
+def test_check_that_a_pan_failing_luhn_is_declined_with_14_without_asking_a_host(send):
     t = send(pan="4111111111111112").json()
     assert t["response_code"] == "14"
     assert t["host_id"] is None and t["attempts"] == []
 
 
-def test_no_route(send):
+def test_check_that_an_unrouted_bin_is_declined_with_92(send):
     t = send(pan="6011000990139424").json()
     assert t["response_code"] == "92"
     assert t["response_message"] == "No route to issuer"
 
 
-def test_failover_when_primary_down(send, set_host):
+def test_check_that_a_purchase_fails_over_to_the_backup_when_the_primary_is_down(send, set_host):
     set_host("host-a", "down")
     t = send().json()
     assert t["status"] == "APPROVED"
@@ -83,14 +85,14 @@ def test_failover_when_primary_down(send, set_host):
     assert t["attempts"][0] == {"host": "host-a", "result": "unavailable"}
 
 
-def test_timeout_sends_reversal_then_fails_over(send, set_host):
+def test_check_that_a_host_timeout_sends_a_reversal_before_failing_over(send, set_host):
     set_host("host-a", "timeout")
     t = send().json()
     assert t["host_id"] == "host-c"
     assert t["attempts"][0] == {"host": "host-a", "result": "timeout", "reversal_sent": True}
 
 
-def test_all_hosts_unavailable(send, set_host):
+def test_check_that_a_purchase_is_declined_with_91_when_every_host_is_unavailable(send, set_host):
     set_host("host-a", "down")
     set_host("host-c", "timeout")
     t = send().json()
@@ -99,14 +101,14 @@ def test_all_hosts_unavailable(send, set_host):
     assert [a["result"] for a in t["attempts"]] == ["unavailable", "timeout"]
 
 
-def test_route_without_fallback(send, set_host):
+def test_check_that_a_route_without_fallback_declines_with_91_after_one_attempt(send, set_host):
     set_host("host-d", "down")
     t = send(pan="5061000000000000007").json()
     assert t["response_code"] == "91"
     assert len(t["attempts"]) == 1
 
 
-def test_duplicate_returns_original(send):
+def test_check_that_a_repeated_terminal_and_stan_returns_the_original_as_a_duplicate(send):
     first = send(stan="000777")
     second = send(stan="000777", amount=99999)
     assert first.status_code == 201 and second.status_code == 200
@@ -115,7 +117,7 @@ def test_duplicate_returns_original(send):
     assert second.json()["amount"] == 10000
 
 
-def test_same_stan_next_day_is_new(send, clock):
+def test_check_that_the_same_stan_on_the_next_day_is_a_new_transaction(send, clock):
     first = send(stan="000777").json()
     clock.now = clock.now.replace(day=12)
     second = send(stan="000777")
@@ -123,7 +125,7 @@ def test_same_stan_next_day_is_new(send, clock):
     assert second.json()["id"] != first["id"]
 
 
-def test_same_stan_other_terminal_is_new(send):
+def test_check_that_the_same_stan_from_another_terminal_is_a_new_transaction(send):
     send(stan="000777")
     assert send(stan="000777", terminal_id="TERM0002").status_code == 201
 
@@ -143,11 +145,11 @@ def test_same_stan_other_terminal_is_new(send):
         ("type", "cashback"),
     ],
 )
-def test_validation(send, field, value):
+def test_check_that_malformed_purchase_fields_are_rejected_with_422(send, field, value):
     assert send(**{field: value}).status_code == 422
 
 
-def test_get_and_list(client, send):
+def test_check_that_transactions_can_be_fetched_by_id_and_listed_by_status(client, send):
     t = send().json()
     send(amount=10051)
     assert client.get(f"/v1/transactions/{t['id']}").json()["rrn"] == t["rrn"]
@@ -157,7 +159,7 @@ def test_get_and_list(client, send):
     assert client.get("/v1/transactions/nope").status_code == 404
 
 
-def test_list_pages_through_everything(client, send):
+def test_check_that_paging_with_offset_returns_every_transaction_once(client, send):
     ids = {send().json()["id"] for _ in range(7)}
     pages = [
         client.get("/v1/transactions", params={"limit": 3, "offset": o}).json() for o in (0, 3, 6)
