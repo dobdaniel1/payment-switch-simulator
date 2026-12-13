@@ -123,7 +123,7 @@ def test_check_that_a_terminal_can_send_only_for_itself_and_its_merchant(as_term
     assert send("POST", "/v1/transactions", json=other_merchant).status_code == 403
 
 
-def test_check_that_a_terminal_cannot_see_or_reverse_another_terminals_transaction(
+def test_check_that_a_terminal_cannot_see_reverse_or_void_another_terminals_transaction(
     client, as_terminal
 ):
     owner, other = as_terminal("TERM0001"), as_terminal("TERM0002", "MERCHANT0000002")
@@ -133,6 +133,7 @@ def test_check_that_a_terminal_cannot_see_or_reverse_another_terminals_transacti
 
     assert other("GET", f"/v1/transactions/{txn['id']}").status_code == 404
     assert other("POST", f"/v1/transactions/{txn['id']}/reversal").status_code == 404
+    assert other("POST", f"/v1/transactions/{txn['id']}/void").status_code == 404
     by_stan = {"terminal_id": "TERM0001", "stan": "000001"}
     assert other("POST", "/v1/reversals", json=by_stan).status_code == 403
     assert [t["terminal_id"] for t in other("GET", "/v1/transactions").json()] == ["TERM0002"]

@@ -78,6 +78,14 @@ def reverse_transaction(txn_id: str, session: SessionDep, clock: ClockDep, calle
     return authorization.reverse(session, txn_id, clock())
 
 
+@router.post("/transactions/{txn_id}/void", response_model=TransactionOut)
+def void_transaction(txn_id: str, session: SessionDep, caller: CallerDep):
+    """The merchant cancels an approved sale or refund before settlement. Unlike a reversal, which
+    the system sends when an outcome is unknown, a void is a deliberate cancellation."""
+    authorization.get(session, txn_id, caller)
+    return authorization.void(session, txn_id)
+
+
 @router.post(
     "/reversals",
     response_model=TransactionOut,

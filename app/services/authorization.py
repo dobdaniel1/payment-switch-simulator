@@ -16,6 +16,8 @@ from ..models import (
     REVERSAL_PENDING,
     REVERSED,
     RRN_SEQUENCE,
+    VOID_PENDING,
+    VOIDED,
     Host,
     ReversalAdvice,
     RrnCounter,
@@ -170,16 +172,36 @@ def get(session: Session, txn_id: str, caller: Caller = OPERATOR) -> Transaction
     return txn
 
 
+CANCELLED = (REVERSED, REVERSAL_PENDING, VOIDED, VOID_PENDING)
+
+
 def reverse(session: Session, txn_id: str, now: datetime) -> Transaction:
-    """Reverse an approved transaction. Repeating the call is safe."""
+    """Reverse an approved transaction. Repeating it is safe; a voided one is left as it is."""
     txn = get(session, txn_id)
-    if txn.status in (REVERSED, REVERSAL_PENDING):
+    if txn.status in CANCELLED:
         return txn
     if txn.status != APPROVED:
         raise Conflict(f"Only approved transactions can be reversed, status is {txn.status}")
     if txn.batch_id:
         raise Conflict("Transaction is already settled; raise a refund instead")
     _apply_reversal(session, txn, now)
+    session.commit()
+    return txn
+
+
+def void(session: Session, txn_id: str) -> Transaction:
+    """The merchant cancels an approved transaction before settlement. The issuer is told so it can
+    release the hold; while its host is unreachable the void waits as VOID_PENDING. Repeating the
+    call is safe."""
+    txn = get(session, txn_id)
+    if txn.status in (VOIDED, VOID_PENDING):
+        return txn
+    if txn.status != APPROVED:
+        raise Conflict(f"Only approved transactions can be voided, status is {txn.status}")
+    if txn.batch_id:
+        raise Conflict("Transaction is already settled; raise a refund instead")
+    delivered = hosts.deliver_reversal(session.get(Host, txn.host_id))
+    txn.status = VOIDED if delivered else VOID_PENDING
     session.commit()
     return txn
 
@@ -202,7 +224,7 @@ def reverse_by_original(
     _lock_original(session, req.terminal_id, req.stan, day, reversal=True)
     txn = _original(session, req.terminal_id, req.stan, day)
     if txn is not None:
-        return txn if txn.status == DECLINED else reverse(session, txn.id, now)
+        return txn if txn.status in (DECLINED, *CANCELLED) else reverse(session, txn.id, now)
     advice = _advice(session, req.terminal_id, req.stan, day)
     if advice is None:
         advice = ReversalAdvice(
@@ -218,11 +240,12 @@ def reverse_by_original(
 
 
 def retry_pending_reversals(session: Session) -> tuple[list[str], list[str]]:
-    """Store and forward: resend queued reversals to hosts that are back up."""
+    """Store and forward: resend queued reversals and voids to hosts that are back up."""
     delivered, pending = [], []
-    for txn in session.scalars(select(Transaction).where(Transaction.status == REVERSAL_PENDING)):
+    queued = select(Transaction).where(Transaction.status.in_((REVERSAL_PENDING, VOID_PENDING)))
+    for txn in session.scalars(queued):
         if hosts.deliver_reversal(session.get(Host, txn.host_id)):
-            txn.status = REVERSED
+            txn.status = VOIDED if txn.status == VOID_PENDING else REVERSED
             delivered.append(txn.id)
         else:
             pending.append(txn.id)

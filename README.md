@@ -6,7 +6,7 @@
 
 A small card payment switch you can run locally and break on purpose.
 
-It routes card transactions by BIN to simulated issuer hosts, fails over when a host is down or slow, reverses transactions safely, settles the day's approvals and reconciles the result against a host settlement file. Every failure mode can be triggered from the API or the built-in console, which makes it a realistic target for test automation. The [qa-automation-framework](https://github.com/dobdaniel1/qa-automation-framework) repo tests it end to end.
+It routes card transactions by BIN to simulated issuer hosts, fails over when a host is down or slow, reverses transactions safely, lets merchants void a sale, settles the day's approvals and reconciles the result against a host settlement file. Every failure mode can be triggered from the API or the built-in console, which makes it a realistic target for test automation. The [qa-automation-framework](https://github.com/dobdaniel1/qa-automation-framework) repo tests it end to end.
 
 ![Switch console](docs/console.png)
 
@@ -81,8 +81,9 @@ Every `/v1` call needs `Authorization: Bearer <key>`. A **terminal key** acts on
 | GET | /v1/transactions | Terminal | List newest first, filter by `status`, page with `limit` (up to 500) and `offset`. A terminal sees only its own |
 | GET | /v1/transactions/{id} | Terminal | Fetch one (404 for another terminal's) |
 | POST | /v1/transactions/{id}/reversal | Terminal | Reverse an approved, unsettled transaction (idempotent) |
+| POST | /v1/transactions/{id}/void | Terminal | Void an approved, unsettled sale or refund at the merchant's request (idempotent) |
 | POST | /v1/reversals | Terminal | Reverse by terminal ID and STAN, for a terminal without the transaction id (200 reversed, 202 recorded until the purchase arrives) |
-| POST | /v1/reversals/retry | Operator | Resend queued reversals |
+| POST | /v1/reversals/retry | Operator | Resend queued reversals and voids |
 | GET, PUT, DELETE | /v1/terminals, /v1/terminals/{terminal_id} | Operator | List terminals, issue or replace a terminal's key (shown once), remove a terminal |
 | GET, PATCH | /v1/hosts, /v1/hosts/{id} | Operator | View hosts, set `up`, `down` or `timeout` |
 | GET | /v1/routes | Operator | BIN routing table |
@@ -105,13 +106,14 @@ Every `/v1` call needs `Authorization: Bearer <key>`. A **terminal key** acts on
 - **Reversal by terminal and STAN**, the identifiers a terminal has after a timeout, as an ISO 8583 0400 does. If the purchase has not arrived yet, the reversal is recorded and the purchase is reversed the moment it is approved. A per-transaction advisory lock (shared by purchases, exclusive for reversals) makes a purchase and its reversal take turns, so neither can miss the other.
 - **Answer within 4 seconds.** A request still running at the deadline gets a 503, so a stalled database never leaves a terminal waiting. The work continues in the background; a retry with the same terminal and STAN, or a reversal by STAN, settles the outcome. Connecting, waiting for a pooled connection and each statement are also bounded.
 - **Liveness and readiness are separate.** `/health` says the process is up; `/ready` checks the database. Both run on the event loop, so they answer even when every request thread is blocked. Docker's health check uses `/ready`.
-- **Settled transactions cannot be reversed**; a refund is the correct path after settlement.
+- **Void and reversal are kept apart.** A void is the merchant cancelling a sale (`VOIDED`); a reversal is the system undoing one whose outcome is unknown (`REVERSED`). Both tell the issuer, queue while its host is down (`VOID_PENDING`, `REVERSAL_PENDING`) and keep the sale out of settlement. A reversal of a voided sale leaves it voided.
+- **Settled transactions cannot be reversed or voided**; a refund is the correct path after settlement.
 - **Totals per currency**, so a mixed batch never sums naira and dollars together.
 - **Clock injected as a dependency**, so tests control business dates.
 
 ## Tests
 
-134 tests at 99% coverage: routing, every decline path, failover, timeouts, duplicates, RRN uniqueness, reversals by id and by terminal and STAN, store and forward, readiness, the request deadline, settlement totals, settlement files, reconciliation exceptions, keys and terminal isolation. CI also starts the Docker stack and runs a smoke test against PostgreSQL. Load, spike, soak and failover tests live in [payment-switch-perf](https://github.com/dobdaniel1/payment-switch-perf), network and database faults in [payment-switch-chaos](https://github.com/dobdaniel1/payment-switch-chaos), and security tests in [payment-switch-security](https://github.com/dobdaniel1/payment-switch-security).
+145 tests at 99% coverage: routing, every decline path, failover, timeouts, duplicates, RRN uniqueness, reversals by id and by terminal and STAN, voids, store and forward, readiness, the request deadline, settlement totals, settlement files, reconciliation exceptions, keys and terminal isolation. CI also starts the Docker stack and runs a smoke test against PostgreSQL. Load, spike, soak and failover tests live in [payment-switch-perf](https://github.com/dobdaniel1/payment-switch-perf), network and database faults in [payment-switch-chaos](https://github.com/dobdaniel1/payment-switch-chaos), and security tests in [payment-switch-security](https://github.com/dobdaniel1/payment-switch-security).
 
 All card numbers are public test numbers.
 

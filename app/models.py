@@ -18,6 +18,10 @@ APPROVED = "APPROVED"
 DECLINED = "DECLINED"
 REVERSED = "REVERSED"
 REVERSAL_PENDING = "REVERSAL_PENDING"
+# A void is the merchant cancelling a sale. A reversal is the system undoing one whose outcome
+# is unknown.
+VOIDED = "VOIDED"
+VOID_PENDING = "VOID_PENDING"
 
 
 class Host(Base):
