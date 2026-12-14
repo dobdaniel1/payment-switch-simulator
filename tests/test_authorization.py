@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import pytest
 from conftest import MASTERCARD
 
@@ -167,3 +169,60 @@ def test_check_that_paging_with_offset_returns_every_transaction_once(client, se
     assert [len(p) for p in pages] == [3, 3, 1]
     assert {t["id"] for p in pages for t in p} == ids
     assert client.get("/v1/transactions", params={"offset": -1}).status_code == 422
+
+
+def page(client, before=None, limit=3):
+    params = {"limit": limit} | ({"before": before} if before else {})
+    return client.get("/v1/transactions", params=params).json()
+
+
+def test_check_that_paging_with_before_returns_every_transaction_once_while_new_ones_arrive(
+    client, clock, send
+):
+    ids = []
+    for _ in range(7):
+        clock.now += timedelta(seconds=1)
+        ids.append(send().json()["id"])
+    first = page(client)
+    clock.now += timedelta(seconds=1)
+    send()
+    second = page(client, first[-1]["id"])
+    third = page(client, second[-1]["id"])
+    assert [t["id"] for t in first + second + third] == ids[::-1]
+    assert page(client, third[-1]["id"]) == []
+
+
+def test_check_that_paging_with_offset_repeats_a_row_when_a_transaction_arrives_between_pages(
+    client, clock, send
+):
+    for _ in range(6):
+        clock.now += timedelta(seconds=1)
+        send()
+    first = client.get("/v1/transactions", params={"limit": 3}).json()
+    clock.now += timedelta(seconds=1)
+    send()
+    second = client.get("/v1/transactions", params={"limit": 3, "offset": 3}).json()
+    assert second[0]["id"] == first[-1]["id"]
+
+
+def test_check_that_paging_with_before_breaks_ties_on_the_same_time_by_id(client, send):
+    ids = sorted(send().json()["id"] for _ in range(5))
+    first = page(client, limit=2)
+    rest = page(client, first[-1]["id"], limit=10)
+    assert [t["id"] for t in first + rest] == ids
+
+
+def test_check_that_paging_with_before_keeps_the_status_filter(client, clock, send):
+    for amount in (10000, 10051, 10000, 10051, 10051):
+        clock.now += timedelta(seconds=1)
+        send(amount=amount)
+    params = {"status": "declined", "limit": 2}
+    first = client.get("/v1/transactions", params=params).json()
+    rest = client.get("/v1/transactions", params=params | {"before": first[-1]["id"]}).json()
+    assert [t["status"] for t in first + rest] == ["DECLINED"] * 3
+
+
+def test_check_that_paging_before_an_unknown_or_malformed_id_is_refused(client):
+    assert client.get("/v1/transactions", params={"before": "nope"}).status_code == 404
+    assert client.get("/v1/transactions", params={"before": "a'b"}).status_code == 422
+    assert client.get("/v1/transactions", params={"before": "x" * 37}).status_code == 422

@@ -78,7 +78,7 @@ Every `/v1` call needs `Authorization: Bearer <key>`. A **terminal key** acts on
 | Method | Path | Key | Purpose |
 |---|---|---|---|
 | POST | /v1/transactions | Terminal | Authorize a purchase or refund (201 new, 200 duplicate) |
-| GET | /v1/transactions | Terminal | List newest first, filter by `status`, page with `limit` (up to 500) and `offset`. A terminal sees only its own |
+| GET | /v1/transactions | Terminal | List newest first, filter by `status`, page with `limit` (up to 500) and `before` (the last id of the previous page). `offset` also works. A terminal sees only its own |
 | GET | /v1/transactions/{id} | Terminal | Fetch one (404 for another terminal's) |
 | POST | /v1/transactions/{id}/reversal | Terminal | Reverse an approved, unsettled transaction (idempotent) |
 | POST | /v1/transactions/{id}/void | Terminal | Void an approved, unsettled sale or refund at the merchant's request (idempotent) |
@@ -108,12 +108,13 @@ Every `/v1` call needs `Authorization: Bearer <key>`. A **terminal key** acts on
 - **Liveness and readiness are separate.** `/health` says the process is up; `/ready` checks the database. Both run on the event loop, so they answer even when every request thread is blocked. Docker's health check uses `/ready`.
 - **Void and reversal are kept apart.** A void is the merchant cancelling a sale (`VOIDED`); a reversal is the system undoing one whose outcome is unknown (`REVERSED`). Both tell the issuer, queue while its host is down (`VOID_PENDING`, `REVERSAL_PENDING`) and keep the sale out of settlement. A reversal of a voided sale leaves it voided.
 - **Settled transactions cannot be reversed or voided**; a refund is the correct path after settlement.
+- **Pages by cursor, not offset.** Newest first, the next page starts after the last id shown (`before`). With `offset`, a sale that arrives between two pages pushes a row onto the next page, so it shows twice; a list keyed by id, like the Android app's, can crash on that. The console's Show older button and the app's history use the cursor.
 - **Totals per currency**, so a mixed batch never sums naira and dollars together.
 - **Clock injected as a dependency**, so tests control business dates.
 
 ## Tests
 
-145 tests at 99% coverage: routing, every decline path, failover, timeouts, duplicates, RRN uniqueness, reversals by id and by terminal and STAN, voids, store and forward, readiness, the request deadline, settlement totals, settlement files, reconciliation exceptions, keys and terminal isolation. CI also starts the Docker stack and runs a smoke test against PostgreSQL. Load, spike, soak and failover tests live in [payment-switch-perf](https://github.com/dobdaniel1/payment-switch-perf), network and database faults in [payment-switch-chaos](https://github.com/dobdaniel1/payment-switch-chaos), and security tests in [payment-switch-security](https://github.com/dobdaniel1/payment-switch-security).
+150 tests at 99% coverage: routing, every decline path, failover, timeouts, duplicates, RRN uniqueness, reversals by id and by terminal and STAN, voids, store and forward, readiness, the request deadline, settlement totals, settlement files, reconciliation exceptions, paging, keys and terminal isolation. CI also starts the Docker stack and runs a smoke test against PostgreSQL. Load, spike, soak and failover tests live in [payment-switch-perf](https://github.com/dobdaniel1/payment-switch-perf), network and database faults in [payment-switch-chaos](https://github.com/dobdaniel1/payment-switch-chaos), and security tests in [payment-switch-security](https://github.com/dobdaniel1/payment-switch-security).
 
 All card numbers are public test numbers.
 

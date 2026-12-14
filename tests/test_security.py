@@ -137,6 +137,7 @@ def test_check_that_a_terminal_cannot_see_reverse_or_void_another_terminals_tran
     by_stan = {"terminal_id": "TERM0001", "stan": "000001"}
     assert other("POST", "/v1/reversals", json=by_stan).status_code == 403
     assert [t["terminal_id"] for t in other("GET", "/v1/transactions").json()] == ["TERM0002"]
+    assert other("GET", f"/v1/transactions?before={txn['id']}").status_code == 404
     assert client.get(f"/v1/transactions/{txn['id']}").json()["status"] == "APPROVED"
 
     assert owner("POST", f"/v1/transactions/{txn['id']}/reversal").json()["status"] == "REVERSED"

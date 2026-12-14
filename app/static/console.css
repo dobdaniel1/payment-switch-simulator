@@ -18,7 +18,7 @@ button.primary { background:var(--accent); color:var(--panel); }
 .row { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-top:.75rem; }
 .result { font-family:ui-monospace, Menlo, monospace; font-size:.9rem; }
 .APPROVED, .up { color:var(--ok); } .DECLINED, .down { color:var(--bad); }
-.REVERSED, .REVERSAL_PENDING, .timeout { color:var(--warn); }
+.REVERSED, .REVERSAL_PENDING, .VOIDED, .VOID_PENDING, .timeout { color:var(--warn); }
 .table-wrap { overflow-x:auto; }
 table { width:100%; border-collapse:collapse; font-size:.85rem; }
 th, td { text-align:left; padding:.45rem .5rem; border-bottom:1px solid var(--line); white-space:nowrap; }

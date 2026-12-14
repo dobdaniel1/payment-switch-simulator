@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import ReversalAdvice, Transaction
@@ -51,8 +51,10 @@ def list_transactions(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+    before: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9-]{1,36}$")] = None,
 ):
-    """Newest first. Page with offset; the id breaks ties so pages never overlap or skip.
+    """Newest first; the id breaks ties. For paging, pass the last id of the previous page as
+    before: new transactions do not shift later pages, as they do with offset.
     A terminal key sees only its own terminal's transactions."""
     query = (
         select(Transaction)
@@ -60,6 +62,14 @@ def list_transactions(
         .offset(offset)
         .limit(limit)
     )
+    if before:
+        last = authorization.get(session, before, caller)
+        query = query.where(
+            or_(
+                Transaction.created_at < last.created_at,
+                and_(Transaction.created_at == last.created_at, Transaction.id > last.id),
+            )
+        )
     if status_filter:
         query = query.where(Transaction.status == status_filter.upper())
     if not caller.is_operator:

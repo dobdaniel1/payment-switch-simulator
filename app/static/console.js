@@ -59,10 +59,17 @@ async function loadHosts() {
   }
 }
 
-async function loadTxns() {
-  const body = $("#txns"); body.replaceChildren();
-  for (const t of await api("/v1/transactions?limit=25")) {
-    const tr = document.createElement("tr"); tr.dataset.testid = `txn-${t.rrn}`;
+const PAGE = 25;
+
+// Older pages start after the last row shown, so new transactions never repeat a row.
+async function loadTxns(older = false) {
+  const body = $("#txns");
+  const last = older ? body.lastElementChild?.dataset.id : undefined;
+  const page = await api(`/v1/transactions?limit=${PAGE}` + (last ? `&before=${last}` : ""));
+  if (!last) body.replaceChildren();
+  $("#older-row").hidden = page.length < PAGE;
+  for (const t of page) {
+    const tr = document.createElement("tr"); tr.dataset.testid = `txn-${t.rrn}`; tr.dataset.id = t.id;
     tr.append(el("td", new Date(t.created_at).toLocaleTimeString()), el("td", t.type), el("td", t.pan_masked),
       el("td", (t.amount / 100).toFixed(2), "num"), el("td", t.rrn), el("td", t.host_id ?? "none"),
       el("td", `${t.response_code} ${t.response_message}`), el("td", t.status, t.status));
@@ -102,5 +109,7 @@ $("#retry").addEventListener("click", async () => {
   $("[data-testid=batch-result]").textContent = `Reversals delivered: ${r.delivered.length}, still pending: ${r.still_pending.length}`;
   loadTxns();
 });
+
+$("#older").addEventListener("click", () => loadTxns(true));
 
 if (operatorKey) start(); else signOut();
